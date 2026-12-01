@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题库 {{ bank_id }}</title>
+  <link rel="icon" href="{{ url_for('favicon') }}">
+  <style>
+    body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; }
+    textarea, input[type=text] { box-sizing: border-box; width: 100%; font: inherit; }
+    fieldset { margin: 1rem 0; }
+    .option { display: grid; grid-template-columns: 4rem 1fr auto; gap: .5rem; align-items: center; margin: .5rem 0; }
+    article { border-top: 1px solid #ccc; padding: 1rem 0; }
+    article h3 { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+    li { overflow-wrap: anywhere; }
+    .error { color: #a11; }
+    details { margin: .75rem 0; border: 1px solid #ccc; padding: .75rem; }
+    summary { cursor: pointer; font-weight: bold; }
+    .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
+    dialog { width: min(36rem, calc(100% - 3rem)); max-height: 85vh; overflow: auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>题库 {{ bank_id }}</h1>
+    <h2>新增题目</h2>
+    {% if saved %}<p role="status">题目已保存。</p>{% endif %}
+    {% if deleted %}<p role="status">题目已删除。</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post">
+      <label for="question_type">题型</label>
+      <select id="question_type" name="question_type">
+        {% for value, label in question_types.items() %}
+          <option value="{{ value }}" {% if value == question_type %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <br>
+      <label for="stem">题干</label>
+      <textarea id="stem" name="stem" rows="3" required>{{ stem }}</textarea>
+      <fieldset id="choices">
+        <legend>填写选项并标记正确答案</legend>
+        {% for option in options %}
+          {% set position = loop.index0 %}
+          <div class="option">
+            <label for="option_{{ position }}">选项 {{ 'ABCD'[position] }}</label>
+            <input type="text" id="option_{{ position }}" name="option_{{ position }}" value="{{ option }}" required>
+            <label data-choice="single_choice"><input type="radio" name="correct_position" value="{{ position }}"
+              {% if question_type == 'single_choice' and correct_position == position %}checked{% endif %} required> 正确</label>
+            <label data-choice="multiple_choice"><input type="checkbox" name="correct_positions" value="{{ position }}"
+              {% if position|string in correct_positions %}checked{% endif %}> 正确</label>
+          </div>
+        {% endfor %}
+      </fieldset>
+      <fieldset id="judgment" hidden disabled>
+        <legend>正确答案</legend>
+        {% for label in ['正确', '错误'] %}
+          <label><input type="radio" name="judgment_position" value="{{ loop.index0 }}"
+            {% if question_type == 'true_false' and correct_position == loop.index0 %}checked{% endif %} required> {{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      <fieldset id="fill_blank" hidden disabled>
+        <legend>参考答案</legend>
+        <input type="text" name="answer" aria-label="参考答案" value="{{ answer }}" required>
+      </fieldset>
+      <button type="submit">保存题目</button>
+    </form>
+
+    <h2>题目列表</h2>
+    <div class="actions">
+      <button type="button" id="open-query">查询</button>
+      {% if query_types or query_ids %}
+        <a href="{{ url_for('questions', bank_id=bank_id, question_type=question_type) }}">清除查询条件</a>
+      {% endif %}
+    </div>
+    {% if invalid_query %}
+      <p class="error" role="alert">查询失败。请选择有效题型，最多输入 100 个正整数 ID。</p>
+    {% elif query_types or query_ids %}
+      <p role="status">查询结果：{{ questions|length }} 道题。</p>
+    {% endif %}
+    <p id="batch-status" role="status" hidden></p>
+    <p id="batch-error" class="error" role="alert" hidden></p>
+    {% for kind, label in question_types.items() %}
+      {% if not query_types or kind in query_types %}
+      {% set group = questions|selectattr('type', 'equalto', kind)|list %}
+      <details data-kind="{{ kind }}" {% if request.args.get('group') == kind or ((query_types or query_ids) and group) %}open{% endif %}>
+        <summary>{{ label }}（{{ group|length }} 道）</summary>
+        {% if can_write %}
+          <div class="actions">
+            <button type="button" data-operation="add">批量添加</button>
+            <button type="button" data-operation="edit" disabled>修改所选</button>
+            <button type="button" data-operation="delete" disabled>删除所选</button>
+          </div>
+        {% endif %}
+    {% for question in group %}
+      <article>
+        {% if can_write %}
+          <label><input type="checkbox" data-select-question value="{{ question.id }}"> 选择 #{{ question.id }}</label>
+        {% else %}
+          <p>#{{ question.id }}</p>
+        {% endif %}
+        <h3>{{ question.stem }}</h3>
+        {% if question.type == 'fill_blank' %}
+          <p>参考答案：{{ question.options[0].content }}</p>
+        {% else %}
+        <ol type="A">
+          {% for option in question.options %}
+            <li>{{ option.content }}{% if option.is_correct %} <strong>（正确答案）</strong>{% endif %}</li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+        {% if can_write %}<form method="post" data-delete-question action="{{ url_for('delete_question', bank_id=bank_id, question_id=question.id) }}">
+          <input type="hidden" name="question_type" value="{{ question_type }}">
+          <button type="submit">删除题目</button>
+        </form>{% endif %}
+      </article>
+    {% else %}
+      <p>没有符合条件的题目。</p>
+    {% endfor %}
+      </details>
+      {% endif %}
+    {% endfor %}
+
+    <dialog id="query-dialog" aria-labelledby="query-title">
+      <h3 id="query-title">查询题目</h3>
+      <form method="get" action="{{ url_for('questions', bank_id=bank_id) }}">
+        <input type="hidden" name="question_type" value="{{ question_type }}">
+        <fieldset>
+          <legend>题型（可多选）</legend>
+          {% for kind, label in question_types.items() %}
+            <label><input type="checkbox" name="type" value="{{ kind }}" {% if kind in query_types %}checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <label for="query-ids">题目 ID</label>
+        <input id="query-ids" type="text" name="ids" value="{{ query_ids }}" placeholder="多个 ID 可用逗号或空格分隔">
+        <div class="actions">
+          <button type="submit">查询</button>
+          <button type="button" data-close-dialog>取消</button>
+        </div>
+      </form>
+    </dialog>
+
+    {% if can_write %}
+    <dialog id="batch-dialog" aria-labelledby="batch-title">
+      <h3 id="batch-title"></h3>
+      <form id="batch-form">
+        <p id="batch-form-error" class="error" role="alert" hidden></p>
+        <div id="batch-rows"></div>
+        <div class="actions">
+          <button id="add-batch-row" type="button">再加一题</button>
+          <button type="submit">保存整批</button>
+          <button type="button" data-close-dialog>取消</button>
+        </div>
+      </form>
+    </dialog>
+    <script id="batch-data" type="application/json">
+      {"questions": {
+        {% for question in questions %}
+          {{ question.id|string|tojson }}: {{ question|tojson }}{{ ',' if not loop.last }}
+        {% endfor %}
+      }, "types": {{ question_types|tojson }}, "url": {{ url_for('batch_questions', bank_id=bank_id)|tojson }}}
+    </script>
+    {% endif %}
+  </main>
+  <script>
+    const questionType = document.getElementById("question_type");
+    const choiceTypes = ["single_choice", "multiple_choice"];
+    const fieldsets = {
+      choices: choiceTypes,
+      judgment: ["true_false"],
+      fill_blank: ["fill_blank"],
+    };
+
+    function updateQuestionFields() {
+      for (const [id, types] of Object.entries(fieldsets)) {
+        const fieldset = document.getElementById(id);
+        fieldset.hidden = fieldset.disabled = !types.includes(questionType.value);
+      }
+      for (const label of document.querySelectorAll("[data-choice]")) {
+        label.hidden = label.querySelector("input").disabled = label.dataset.choice !== questionType.value;
+      }
+    }
+
+    questionType.addEventListener("change", updateQuestionFields);
+    updateQuestionFields();
+
+    for (const form of document.querySelectorAll("[data-delete-question]")) {
+      form.addEventListener("submit", (event) => {
+        if (!window.confirm("确定删除这道题吗？题目及其答案将一起删除。")) {
+          event.preventDefault();
+          return;
+        }
+        form.elements.namedItem("question_type").value = questionType.value;
+      });
+    }
+  </script>
+  <script src="{{ url_for('static', filename='questions.js') }}"></script>
+</body>
+</html>
