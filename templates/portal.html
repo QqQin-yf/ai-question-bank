@@ -1,0 +1,44 @@
+{% extends "portal_base.html" %}
+{% block content %}
+  <header class="top">
+    <div>
+      <h1>AI 智能题库</h1>
+      <p class="muted">{{ g.user.display_name }} · {{ '教师' if g.user.role == 'teacher' else '学生' }}</p>
+    </div>
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="secondary">退出登录</button>
+    </form>
+  </header>
+  {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+  {% if personal %}
+    <section class="personal">
+      <h2>我的个人题库</h2>
+      <a class="button" href="{{ url_for('questions', bank_id=personal.id) }}">进入个人题库</a>
+    </section>
+  {% endif %}
+  <h2>{{ '我负责的课程' if g.user.role == 'teacher' else '课程与选课' }}</h2>
+  <div class="courses">
+    {% for course in courses %}
+      <section class="course">
+        <h3>{{ course.name }}</h3>
+        <p class="muted">{{ course.code }} · {{ course.teacher }}</p>
+        <div class="actions">
+          {% if (g.user.role == 'teacher' or course.enrolled) and course.bank_id %}
+            <a class="button" href="{{ url_for('questions', bank_id=course.bank_id) }}">打开{{ course.name }}题库</a>
+          {% endif %}
+          {% if g.user.role == 'student' %}
+            <form method="post" action="{{ url_for('change_enrollment', course_id=course.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="secondary" name="action" value="{{ 'leave' if course.enrolled else 'join' }}">
+                {{ '退选' if course.enrolled else '选课' }}
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </section>
+    {% else %}
+      <p class="muted">暂无课程。</p>
+    {% endfor %}
+  </div>
+{% endblock %}

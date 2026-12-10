@@ -1,0 +1,26 @@
+:root {
+  color-scheme: light;
+  --ink: #182b3b;
+  --muted: #4b6170;
+  --accent: #1d5b56;
+  --line: #cad9d8;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+body { margin: 0; background: #f3f7f6; color: var(--ink); }
+main { max-width: 56rem; margin: clamp(1rem, 6vw, 4rem) auto; padding: 0 1.25rem; }
+main.login { max-width: 23rem; }
+h1, h2, h3, p { margin: 0 0 .7rem; }
+h1 { font-size: clamp(1.75rem, 6vw, 2.6rem); line-height: 1.15; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.13rem; }
+.login form { display: grid; gap: .55rem; margin: 1.5rem 0; }
+input { font: inherit; border: 1px solid var(--line); background: white; color: var(--ink); padding: .55rem; border-radius: .35rem; }
+.button, button { font: inherit; color: white; background: var(--accent); padding: .45rem .7rem; border: 1px solid var(--accent); border-radius: .35rem; text-decoration: none; cursor: pointer; }
+.secondary { color: var(--accent); background: white; }
+.muted { color: var(--muted); }
+.error { color: #a12727; }
+.top, .actions { display: flex; justify-content: space-between; align-items: start; gap: .65rem; flex-wrap: wrap; }
+.actions { justify-content: start; align-items: center; }
+.courses { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.course, .personal { padding: 1rem; border: 1px solid var(--line); border-radius: .55rem; background: white; }
+.personal { margin: .75rem 0 1.5rem; }

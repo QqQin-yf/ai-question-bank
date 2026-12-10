@@ -3,3 +3,8 @@ __pycache__/
 .venv/
 .env
 instance/
+
+# 本地课程作业和 Word 临时文件
+/AI智能题库管理系统-E-R图.pdf
+/AI智能题库管理系统需求分析报告.docx
+~$*.docx

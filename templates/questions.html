@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>题库 {{ bank_id }}</title>
+  {% if portal_enabled %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
+  <title>{{ (g.bank.course_name or '我的个人题库') if portal_enabled else ('题库 ' ~ bank_id) }}</title>
   <link rel="icon" href="{{ url_for('favicon') }}">
   <style>
     body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; }
@@ -18,16 +19,49 @@
     summary { cursor: pointer; font-weight: bold; }
     .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
     dialog { width: min(36rem, calc(100% - 3rem)); max-height: 85vh; overflow: auto; }
+    #explanation-result { white-space: pre-wrap; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
   <main>
-    <h1>题库 {{ bank_id }}</h1>
-    <h2>新增题目</h2>
+    {% set query_active = query_types or query_ids or query_knowledge_point or query_difficulty %}
+    {% if portal_enabled %}<a href="{{ url_for('home') }}">返回我的课程和题库</a>{% endif %}
+    <h1>{{ (g.bank.course_name or '我的个人题库') if portal_enabled else ('题库 ' ~ bank_id) }}</h1>
+    {% if portal_enabled and not can_write %}<p>课程题库 · 只读</p>{% endif %}
     {% if saved %}<p role="status">题目已保存。</p>{% endif %}
     {% if deleted %}<p role="status">题目已删除。</p>{% endif %}
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <form method="post">
+    {% if can_write %}
+    {% if ai_available or show_demo_candidate %}
+    <details id="candidate-panel">
+      <summary>AI 出题（单选题）</summary>
+      <form id="candidate-form" data-url="{{ url_for('question_candidate', bank_id=bank_id) }}">
+        {% if ai_available %}
+        <label for="candidate-point">知识点</label>
+        <input id="candidate-point" name="knowledge_point" type="text" maxlength="{{ knowledge_point_name_limit }}" required>
+        <label for="candidate-difficulty">难度</label>
+        <select id="candidate-difficulty" name="difficulty">
+          {% for level in difficulties %}<option>{{ level }}</option>{% endfor %}
+        </select>
+        <button type="submit">生成候选题</button>
+        {% endif %}
+        {% if show_demo_candidate %}
+        <button type="submit" formnovalidate data-sample>载入固定示例题</button>
+        {% endif %}
+      </form>
+      <p id="candidate-status" role="status"></p>
+      <p id="candidate-error" class="error" role="alert" hidden></p>
+      <article id="candidate-preview" hidden>
+        <h3 id="candidate-stem"></h3>
+        <ol id="candidate-options" type="A"></ol>
+        <p id="candidate-explanation"></p>
+        <button id="use-candidate" type="button">填入录题表单</button>
+      </article>
+    </details>
+    {% endif %}
+    <h2>新增题目</h2>
+    <form id="question-form" method="post">
+      {% if portal_enabled %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
       <label for="question_type">题型</label>
       <select id="question_type" name="question_type">
         {% for value, label in question_types.items() %}
@@ -37,6 +71,14 @@
       <br>
       <label for="stem">题干</label>
       <textarea id="stem" name="stem" rows="3" required>{{ stem }}</textarea>
+      <label for="question-difficulty">难度</label>
+      <select id="question-difficulty" name="difficulty">
+        <option value="">未标注</option>
+        {% for level in difficulties %}<option{% if difficulty == level %} selected{% endif %}>{{ level }}</option>{% endfor %}
+      </select>
+      <br>
+      <label for="knowledge-points">知识点（可选，多个用逗号分隔）</label>
+      <input id="knowledge-points" name="knowledge_points" type="text" value="{{ knowledge_points_input }}">
       <fieldset id="choices">
         <legend>填写选项并标记正确答案</legend>
         {% for option in options %}
@@ -64,17 +106,18 @@
       </fieldset>
       <button type="submit">保存题目</button>
     </form>
+    {% endif %}
 
     <h2>题目列表</h2>
     <div class="actions">
       <button type="button" id="open-query">查询</button>
-      {% if query_types or query_ids %}
+      {% if query_active %}
         <a href="{{ url_for('questions', bank_id=bank_id, question_type=question_type) }}">清除查询条件</a>
       {% endif %}
     </div>
     {% if invalid_query %}
-      <p class="error" role="alert">查询失败。请选择有效题型，最多输入 100 个正整数 ID。</p>
-    {% elif query_types or query_ids %}
+      <p class="error" role="alert">查询失败。请选择有效题型和难度，最多输入 100 个正整数 ID，知识点名称最多 {{ knowledge_point_name_limit }} 字。</p>
+    {% elif query_active %}
       <p role="status">查询结果：{{ questions|length }} 道题。</p>
     {% endif %}
     <p id="batch-status" role="status" hidden></p>
@@ -82,7 +125,7 @@
     {% for kind, label in question_types.items() %}
       {% if not query_types or kind in query_types %}
       {% set group = questions|selectattr('type', 'equalto', kind)|list %}
-      <details data-kind="{{ kind }}" {% if request.args.get('group') == kind or ((query_types or query_ids) and group) %}open{% endif %}>
+      <details data-kind="{{ kind }}" {% if request.args.get('group') == kind or (query_active and group) %}open{% endif %}>
         <summary>{{ label }}（{{ group|length }} 道）</summary>
         {% if can_write %}
           <div class="actions">
@@ -99,6 +142,8 @@
           <p>#{{ question.id }}</p>
         {% endif %}
         <h3>{{ question.stem }}</h3>
+        <p>难度：{{ question.difficulty or '未标注' }}</p>
+        {% if question.knowledge_points %}<p>知识点：{{ question.knowledge_points|join('、') }}</p>{% endif %}
         {% if question.type == 'fill_blank' %}
           <p>参考答案：{{ question.options[0].content }}</p>
         {% else %}
@@ -108,7 +153,9 @@
           {% endfor %}
         </ol>
         {% endif %}
-        {% if can_write %}<form method="post" data-delete-question action="{{ url_for('delete_question', bank_id=bank_id, question_id=question.id) }}">
+        <button type="button" data-explain="{{ url_for('explain_question', bank_id=bank_id, question_id=question.id) }}">讲解这道题</button>
+        {% if can_write %}<form method="post" data-delete-question action="{{ url_for('delete_question', bank_id=bank_id, question_id=question.id, type=query_types, ids=query_ids or none, knowledge_point=query_knowledge_point or none, difficulty=query_difficulty or none) }}">
+          {% if portal_enabled %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
           <input type="hidden" name="question_type" value="{{ question_type }}">
           <button type="submit">删除题目</button>
         </form>{% endif %}
@@ -132,11 +179,42 @@
         </fieldset>
         <label for="query-ids">题目 ID</label>
         <input id="query-ids" type="text" name="ids" value="{{ query_ids }}" placeholder="多个 ID 可用逗号或空格分隔">
+        <label for="query-knowledge-point">知识点名称（精确匹配）</label>
+        <input id="query-knowledge-point" type="text" name="knowledge_point" value="{{ query_knowledge_point }}"
+          maxlength="{{ knowledge_point_name_limit }}">
+        <label for="query-difficulty">难度</label>
+        <select id="query-difficulty" name="difficulty">
+          <option value="">不限</option>
+          <option value="unrated"{% if query_difficulty == 'unrated' %} selected{% endif %}>未标注</option>
+          {% for level in difficulties %}<option{% if query_difficulty == level %} selected{% endif %}>{{ level }}</option>{% endfor %}
+        </select>
         <div class="actions">
           <button type="submit">查询</button>
           <button type="button" data-close-dialog>取消</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="explanation-dialog" aria-labelledby="explanation-title">
+      <h3 id="explanation-title">题目讲解</h3>
+      <p id="explanation-stem"></p>
+      <form id="explanation-form">
+        <label for="explanation-mode">讲解方式</label>
+        <select id="explanation-mode" name="mode">
+          <option value="hint">给我一点提示</option>
+          <option value="solution">完整思路</option>
+        </select>
+        {% if ai_available %}
+        <label for="explanation-followup">追问（可选）</label>
+        <textarea id="explanation-followup" name="followup" maxlength="500" rows="2"></textarea>
+        {% endif %}
+        <div class="actions">
+          <button type="submit">{{ '生成讲解' if ai_available else '查看本地提示' }}</button>
+          <button type="button" data-close-dialog>关闭</button>
+        </div>
+      </form>
+      <p id="explanation-status" role="status"></p>
+      <p id="explanation-result" aria-live="polite"></p>
     </dialog>
 
     {% if can_write %}
@@ -180,12 +258,14 @@
       }
     }
 
-    questionType.addEventListener("change", updateQuestionFields);
-    updateQuestionFields();
+    if (questionType) {
+      questionType.addEventListener("change", updateQuestionFields);
+      updateQuestionFields();
+    }
 
     for (const form of document.querySelectorAll("[data-delete-question]")) {
       form.addEventListener("submit", (event) => {
-        if (!window.confirm("确定删除这道题吗？题目及其答案将一起删除。")) {
+        if (!window.confirm("确定删除这道题吗？题目、答案及知识点关联将一起删除。")) {
           event.preventDefault();
           return;
         }
