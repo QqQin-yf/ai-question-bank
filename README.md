@@ -48,6 +48,9 @@ python -m flask --app app:create_system_app run
 - `portal.sql` 定义用户、课程、选课及题库归属。完整系统首次运行会先执行该脚本，再创建题目相关表。课程和学生各有自己的题库，课程题库及个人题库的归属字段互斥。
 
 - `questions.sql` 包含 `questions`、`question_options`、`knowledge_points` 和 `question_knowledge_points` 的 SQLite DDL。知识点按名称复用，关联表以题目 ID 和知识点 ID 为组合主键。合入统一脚本时，先创建 `question_banks`，使其 `id` 与 `questions.bank_id` 的类型一致。已有的统一库也需执行新增表和索引的 DDL。示例题库由演示入口创建。
+- 视图 `question_bank_names` 由归属派生题库名称（「课程名课程题库」「显示名的个人题库」），题库表不单独存名称。权限检查从该视图读取题库。
+- 触发器 `questions_bank_fixed` 禁止修改题目的 `bank_id`，题目入库后不能移到其他题库。建表脚本由 `run_sql_script` 逐条执行，触发器体内的分号不会被拆开。
+- 登录名最长 20 字符，课程名称最长 50 字。早于该约束建立的数据库保留原表定义，长度由应用校验。
 - `create_app(database, can_access_bank)` 要求传入统一权限检查。回调签名为 `can_access_bank(bank_id, action)`，读取传 `read`，保存和删除传 `write`。回调按当前登录用户判断访问权限。
 - 已有统一库缺少 `questions.difficulty` 时，一次性执行 `ALTER TABLE questions ADD COLUMN difficulty TEXT CHECK (difficulty IN ('基础', '进阶', '高阶'));`。原有题目保留为未标注，演示库会在启动时自动补列。批量修改省略 `difficulty` 时保留原难度，传空字符串或 `null` 可清除标注。
 - `save_question` 按题型验证数据，在同一事务写入题干、选项或参考答案，以及可选的 `knowledge_points` 名称列表。多选题传入正确选项下标列表，填空题传入包含参考答案的列表。手工录题和后续 AI 候选题入库可以共用此函数。批量修改请求中省略 `knowledge_points` 会保留原关联，传空列表会清空关联。

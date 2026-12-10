@@ -37,6 +37,23 @@ def connect_database(path):
     return db
 
 
+def run_sql_script(db, path):
+    """逐条执行建表脚本。触发器体内含分号，按 sqlite3.complete_statement 判断语句是否完整。
+
+    不用 executescript：它会先提交当前事务，破坏调用方的 BEGIN IMMEDIATE。
+    """
+    statement = ""
+    for line in Path(path).read_text(encoding="utf-8").splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ""
+    if statement.strip() and not all(
+        not part.strip() or part.strip().startswith("--") for part in statement.splitlines()
+    ):
+        raise ValueError(f"{Path(path).name} 末尾有不完整的 SQL 语句。")
+
+
 def save_question(db, bank_id, question_type, stem, options, correct_position, *,
                   knowledge_points=None, difficulty=None):
     with db:
@@ -482,7 +499,6 @@ def create_demo_app():
     root = Path(__file__).resolve().parent
     database = root / "instance" / "questions-demo.sqlite3"
     database.parent.mkdir(exist_ok=True)
-    schema = (root / "questions.sql").read_text(encoding="utf-8")
     with closing(connect_database(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS question_banks (id INTEGER PRIMARY KEY)")
@@ -500,9 +516,7 @@ def create_demo_app():
             db.execute("ALTER TABLE question_options RENAME TO question_options_legacy")
             db.execute("ALTER TABLE questions RENAME TO questions_legacy")
             db.execute("DROP INDEX questions_bank_id_idx")
-        for statement in schema.split(";"):
-            if statement.strip():
-                db.execute(statement)
+        run_sql_script(db, root / "questions.sql")
         if legacy:
             db.execute("""INSERT INTO questions (id, bank_id, stem, question_type)
                           SELECT id, bank_id, stem, question_type FROM questions_legacy""")
@@ -535,9 +549,7 @@ def create_system_app(database=None, *, demo=False):
     with closing(connect_database(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         for filename in ("portal.sql", "questions.sql"):
-            for statement in (root / filename).read_text(encoding="utf-8").split(";"):
-                if statement.strip():
-                    db.execute(statement)
+            run_sql_script(db, root / filename)
         if demo and db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None:
             add_user(db, "teacher1", "course-demo", "林老师", "teacher")
             add_user(db, "teacher2", "course-demo", "陈老师", "teacher")

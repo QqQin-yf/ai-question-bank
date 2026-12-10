@@ -9,7 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 def add_user(db, username, password, name, role):
     username, name = username.strip().lower(), name.strip()
-    if (not 1 <= len(username) <= 50 or not 1 <= len(name) <= 50
+    if (not 1 <= len(username) <= 20 or not 1 <= len(name) <= 50
             or not 8 <= len(password) <= 128 or role not in ("teacher", "student")):
         raise ValueError("请填写有效账号、姓名和角色，密码长度为 8 至 128 字符。")
     user = db.execute(
@@ -27,7 +27,7 @@ def add_course(db, code, name, teacher):
     if teacher is None:
         raise ValueError("请指定现有教师账号。")
     code, name = code.strip(), name.strip()
-    if not 1 <= len(code) <= 20 or not 1 <= len(name) <= 100:
+    if not 1 <= len(code) <= 20 or not 1 <= len(name) <= 50:
         raise ValueError("请填写课程编号和课程名称。")
     course = db.execute(
         "INSERT INTO courses (code, name, teacher_id) VALUES (?, ?, ?)", (code, name, teacher["id"]),
@@ -40,10 +40,10 @@ def can_access_bank(bank_id, action):
     if g.user is None or not 0 < bank_id <= 2**63 - 1 or action not in ("read", "write"):
         return False
     bank = g.db.execute(
-        """SELECT b.*, c.teacher_id, c.name AS course_name,
+        """SELECT b.*,
                   EXISTS (SELECT 1 FROM enrollments AS e
                           WHERE e.course_id = b.course_id AND e.student_id = ?) AS enrolled
-           FROM question_banks AS b LEFT JOIN courses AS c ON c.id = b.course_id
+           FROM question_bank_names AS b
            WHERE b.id = ?""",
         (g.user["id"], bank_id),
     ).fetchone()
